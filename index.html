@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>臺南市民赴日專屬優惠｜日本13友誼市地圖 (免安裝直接開啟版)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    #map { height: calc(100vh - 132px); width: 100%; z-index: 10; }
+    .custom-map-pin {
+      background: linear-gradient(135deg, #e11d48, #be123c);
+      color: white;
+      padding: 5px 12px;
+      border-radius: 9999px;
+      font-weight: 700;
+      font-size: 12px;
+      box-shadow: 0 4px 12px rgba(225, 29, 72, 0.4);
+      border: 2px solid #ffffff;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .custom-map-pin:hover, .custom-map-pin.active {
+      transform: scale(1.15);
+      background: linear-gradient(135deg, #f43f5e, #e11d48);
+      box-shadow: 0 6px 18px rgba(225, 29, 72, 0.7);
+    }
+    #globalCityDropdown { transition: opacity 0.15s ease-out; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+  </style>
+  <!-- 載入本地資料庫：支援 file:// 直接點開，無需伺服器！ -->
+  <script src="data/cities.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans antialiased h-screen flex flex-col overflow-hidden">
+
+  <!-- 頂部 Header -->
+  <header class="h-[64px] bg-white border-b border-slate-200 px-6 flex items-center justify-between z-30 shrink-0 shadow-sm">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-rose-600 to-amber-500 flex items-center justify-center text-white shadow-md">
+        <i class="fa-solid fa-map-location-dot text-lg"></i>
+      </div>
+      <div>
+        <h1 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+          台南市民赴日專屬優惠地圖
+          <span class="text-xs bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-bold">13座友誼市・88+據點</span>
+        </h1>
+        <p class="text-xs text-slate-500">憑「臺南市民卡」或「身分證正本」享專屬門票與消費特惠 (2026/7/1~2027/3/31)</p>
+      </div>
+    </div>
+
+    <!-- 分類過濾按鈕 -->
+    <div class="flex items-center gap-3">
+      <div class="hidden lg:flex items-center bg-slate-100 rounded-lg p-1 border border-slate-200 text-xs">
+        <button onclick="filterCategory('ALL')" class="cat-filter-btn px-3 py-1 rounded-md font-semibold bg-white text-slate-900 shadow-sm transition">全部</button>
+        <button onclick="filterCategory('門票')" class="cat-filter-btn px-3 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900 transition">門票折抵</button>
+        <button onclick="filterCategory('溫泉')" class="cat-filter-btn px-3 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900 transition">溫泉名湯</button>
+        <button onclick="filterCategory('購物')" class="cat-filter-btn px-3 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900 transition">購物美食</button>
+      </div>
+      <button onclick="openNoticeModal()" class="flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-lg text-xs font-bold transition">
+        <i class="fa-solid fa-circle-exclamation text-amber-600"></i> 認證須知
+      </button>
+    </div>
+  </header>
+
+  <!-- 上方友誼市導覽列 (滑鼠移入自動展開下拉選單) -->
+  <nav class="h-[68px] bg-slate-900 text-white px-4 flex items-center border-b border-slate-800 z-20 shrink-0 overflow-x-auto">
+    <div class="flex items-center gap-2 py-2" id="topCityNavContainer"></div>
+  </nav>
+
+  <!-- 主內容區：左側地圖 + 右側大面板 -->
+  <div class="flex-1 flex relative overflow-hidden">
+    <div id="map" class="flex-1 h-full"></div>
+
+    <aside class="w-96 lg:w-[460px] bg-white border-l border-slate-200 shadow-2xl flex flex-col h-full z-20 shrink-0">
+      <div class="p-4 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between">
+        <div>
+          <span id="panelRegionBadge" class="text-[11px] font-bold text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-100"></span>
+          <h2 id="panelCityName" class="text-xl font-black text-slate-900 mt-1"></h2>
+        </div>
+        <a id="panelCityDedicatedLink" href="#" class="text-xs bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 rounded-xl font-bold transition shadow-sm flex items-center gap-1">
+          進入獨立城市專頁 <i class="fa-solid fa-arrow-right text-[10px]"></i>
+        </a>
+      </div>
+
+      <div class="p-4 overflow-y-auto flex-1 space-y-4" id="panelBody">
+        <!-- 焦點景點卡片 -->
+        <div id="featuredSpotCard" class="bg-white border-2 border-rose-500/80 rounded-2xl p-4.5 shadow-lg space-y-3 relative overflow-hidden">
+          <div class="pr-20">
+            <span id="featuredSpotTag" class="text-[10px] bg-rose-100 text-rose-800 px-2 py-0.5 rounded-md font-bold"></span>
+            <h3 id="featuredSpotName" class="text-lg font-black text-slate-900 mt-1"></h3>
+          </div>
+
+          <div class="p-3.5 bg-gradient-to-r from-rose-50 to-amber-50 rounded-xl border border-rose-200/80">
+            <div class="text-[11px] font-black text-rose-800 flex items-center gap-1 mb-1">
+              <i class="fa-solid fa-gift text-rose-600"></i> 台南市民專屬優惠：
+            </div>
+            <p id="featuredSpotDiscount" class="text-xs font-bold text-rose-900 leading-relaxed"></p>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200/60">
+            <div><strong class="text-slate-800">🕒 營業時間:</strong> <span id="featuredSpotHours"></span></div>
+            <div><strong class="text-slate-800">📅 休息公休:</strong> <span id="featuredSpotHolidays"></span></div>
+            <div><strong class="text-slate-800">🏷️ 原本收費:</strong> <span id="featuredSpotOrigPrice" class="line-through decoration-rose-400"></span></div>
+          </div>
+
+          <div class="pt-1 flex items-center gap-2">
+            <a id="featuredSpotUrl" href="#" target="_blank" class="flex-1 inline-flex items-center justify-center gap-1 bg-slate-900 hover:bg-slate-800 text-white py-2 px-3 rounded-xl text-xs font-bold transition">
+              <i class="fa-solid fa-globe text-[10px]"></i> 景點官網 ↗
+            </a>
+            <a id="featuredSpotNav" href="#" target="_blank" class="flex-1 inline-flex items-center justify-center gap-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 py-2 px-3 rounded-xl text-xs font-bold transition">
+              <i class="fa-solid fa-location-arrow text-[10px]"></i> Google 導航 ↗
+            </a>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">該城市全部合作據點</h4>
+          <div class="space-y-2.5" id="panelSpotList"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 全域獨立浮動下拉選單 -->
+  <div id="globalCityDropdown" class="fixed hidden z-50 w-[350px] bg-white rounded-2xl shadow-2xl border border-slate-200/90 p-4 space-y-3 pointer-events-auto">
+    <div class="border-b border-slate-100 pb-2.5">
+      <div class="flex items-center justify-between">
+        <span id="dropdownCityTitle" class="text-sm font-black text-rose-700"></span>
+        <span id="dropdownRegionBadge" class="text-[10px] bg-rose-50 text-rose-800 px-2 py-0.5 rounded-full font-bold"></span>
+      </div>
+      <p id="dropdownCitySummary" class="text-xs text-slate-500 mt-1 leading-normal"></p>
+    </div>
+    <div id="dropdownSpotList" class="space-y-1.5 max-h-60 overflow-y-auto pr-1"></div>
+  </div>
+
+  <!-- 認證須知 Modal -->
+  <div id="noticeModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b pb-3">
+        <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+          <i class="fa-solid fa-id-card text-rose-600"></i> 台南市民赴日優惠認證須知
+        </h3>
+        <button onclick="closeNoticeModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+      </div>
+      <div class="space-y-3 text-xs text-slate-600">
+        <p class="font-bold text-rose-800 bg-rose-50 p-2.5 rounded-lg">必須出示「臺南市民卡」或「身分證正本」，不接受影本或手機照片。</p>
+        <p>• 實施期間：2026年7月1日起至2027年3月31日止。</p>
+        <p>• 金澤市：配合小松直航，金澤21世紀美術館（至10/18）及能樂美術館於 2026/9/3 加入。</p>
+        <p>• 宇土市：目前 3 處設施因地震損壞維修中，前往請注意公告。</p>
+      </div>
+      <button onclick="closeNoticeModal()" class="w-full bg-slate-900 text-white py-2.5 rounded-xl font-bold text-xs">我已了解</button>
+    </div>
+  </div>
+
+  <script>
+    let friendshipCities = window.friendshipCities || [];
+    let currentCategory = 'ALL';
+    let markersMap = {};
+    let dropdownHideTimer = null;
+
+    const map = L.map('map', { center: [36.2048, 137.2529], zoom: 6, minZoom: 5, maxZoom: 15 });
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 19 }).addTo(map);
+
+    const globalDropdown = document.getElementById('globalCityDropdown');
+    globalDropdown.addEventListener('mouseenter', () => clearTimeout(dropdownHideTimer));
+    globalDropdown.addEventListener('mouseleave', () => { dropdownHideTimer = setTimeout(() => hideGlobalDropdown(), 200); });
+
+    function showGlobalDropdown(city, anchorBtn) {
+      clearTimeout(dropdownHideTimer);
+      document.getElementById('dropdownCityTitle').innerText = `${city.pref}・${city.name}`;
+      document.getElementById('dropdownRegionBadge').innerText = city.region;
+      document.getElementById('dropdownCitySummary').innerText = city.summary;
+
+      const spotList = document.getElementById('dropdownSpotList');
+      spotList.innerHTML = '';
+
+      const filteredSpots = currentCategory === 'ALL' ? city.spots : city.spots.filter(s => s.cat === currentCategory);
+      filteredSpots.forEach(spot => {
+        const itemBtn = document.createElement('button');
+        itemBtn.className = 'w-full text-left p-2.5 rounded-xl text-xs hover:bg-rose-50 transition flex flex-col gap-1 border border-slate-200/60 bg-slate-50/70 hover:border-rose-300 group';
+        itemBtn.innerHTML = `
+          <div class="flex items-center justify-between w-full">
+            <span class="font-bold text-slate-800 group-hover:text-rose-700 text-xs truncate max-w-[210px]">${spot.name}</span>
+            <span class="text-[9px] px-1.5 py-0.2 rounded font-semibold ${spot.cat === '門票' ? 'bg-blue-100 text-blue-700' : spot.cat === '溫泉' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}">${spot.tag}</span>
+          </div>
+          <div class="text-[10px] text-rose-600 font-medium truncate w-full">${spot.discount}</div>
+        `;
+        itemBtn.onmouseenter = () => { selectCity(city, false); selectSpot(spot, city); };
+        itemBtn.onclick = () => { selectCity(city, true); selectSpot(spot, city); hideGlobalDropdown(); };
+        spotList.appendChild(itemBtn);
+      });
+
+      const rect = anchorBtn.getBoundingClientRect();
+      const dropdownWidth = 350;
+      let left = rect.left;
+      if (left + dropdownWidth > window.innerWidth - 15) left = window.innerWidth - dropdownWidth - 15;
+      if (left < 15) left = 15;
+
+      globalDropdown.style.left = `${left}px`;
+      globalDropdown.style.top = `${rect.bottom + 6}px`;
+      globalDropdown.classList.remove('hidden');
+    }
+
+    function hideGlobalDropdown() { globalDropdown.classList.add('hidden'); }
+
+    function renderTopCityNav() {
+      const container = document.getElementById('topCityNavContainer');
+      container.innerHTML = '';
+      friendshipCities.forEach(city => {
+        const filteredSpots = currentCategory === 'ALL' ? city.spots : city.spots.filter(s => s.cat === currentCategory);
+        if (filteredSpots.length === 0 && currentCategory !== 'ALL') return;
+
+        const btn = document.createElement('button');
+        btn.className = 'px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-600 active:bg-rose-700 text-slate-100 font-bold text-xs flex items-center gap-1.5 transition whitespace-nowrap border border-slate-700 hover:border-rose-500 shadow-sm';
+        btn.innerHTML = `<span>${city.name}</span><span class="bg-white/20 text-[10px] px-1.5 py-0.2 rounded-full font-extrabold">${city.spots.length}</span><i class="fa-solid fa-chevron-down text-[9px] opacity-60"></i>`;
+
+        btn.addEventListener('mouseenter', () => { clearTimeout(dropdownHideTimer); showGlobalDropdown(city, btn); });
+        btn.addEventListener('mouseleave', () => { dropdownHideTimer = setTimeout(() => hideGlobalDropdown(), 250); });
+        btn.onclick = () => { selectCity(city); if (filteredSpots.length > 0) selectSpot(filteredSpots[0], city); hideGlobalDropdown(); };
+        container.appendChild(btn);
+      });
+    }
+
+    function renderMapPins() {
+      Object.values(markersMap).forEach(m => map.removeLayer(m));
+      markersMap = {};
+      friendshipCities.forEach(city => {
+        const icon = L.divIcon({
+          className: 'custom-div-icon',
+          html: `<div id="pin-${city.id}" class="custom-map-pin"><i class="fa-solid fa-location-dot"></i><span>${city.name}</span><span class="bg-white/20 px-1.5 py-0.2 rounded-full text-[10px] font-extrabold">${city.spots.length}</span></div>`,
+          iconSize: [110, 32],
+          iconAnchor: [55, 16]
+        });
+        const marker = L.marker([city.lat, city.lng], { icon: icon }).addTo(map);
+        marker.on('click', () => { selectCity(city); if (city.spots.length > 0) selectSpot(city.spots[0], city); });
+        markersMap[city.id] = marker;
+      });
+    }
+
+    function selectCity(city, zoomIn = true) {
+      if (zoomIn) map.flyTo([city.lat, city.lng], 9, { duration: 1.0 });
+      document.querySelectorAll('.custom-map-pin').forEach(el => el.classList.remove('active'));
+      const activePin = document.getElementById(`pin-${city.id}`);
+      if (activePin) activePin.classList.add('active');
+
+      document.getElementById('panelRegionBadge').innerText = `${city.region} • ${city.pref}`;
+      document.getElementById('panelCityName').innerText = city.name;
+      document.getElementById('panelCityDedicatedLink').href = `city.html?id=${city.id}`;
+
+      const listContainer = document.getElementById('panelSpotList');
+      listContainer.innerHTML = '';
+
+      city.spots.forEach(spot => {
+        const card = document.createElement('div');
+        card.className = 'p-3.5 rounded-xl bg-slate-50 hover:bg-slate-100/90 transition border border-slate-200/80 space-y-2 cursor-pointer';
+        card.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-900 text-xs">${spot.name}</span>
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${spot.cat === '門票' ? 'bg-blue-100 text-blue-700' : spot.cat === '溫泉' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}">${spot.tag}</span>
+          </div>
+          <div class="text-xs font-bold text-rose-700 bg-rose-50/80 p-2 rounded-lg border border-rose-100">${spot.discount}</div>
+          <div class="text-[11px] text-slate-500 space-y-0.5">
+            <div><span class="text-slate-400">營業:</span> ${spot.hours}</div>
+            <div><span class="text-slate-400">公休:</span> ${spot.holidays}</div>
+            <div><span class="text-slate-400">原價:</span> <span class="line-through decoration-slate-300">${spot.origPrice}</span></div>
+          </div>
+          <div class="pt-1 flex items-center justify-between text-[11px]">
+            <a href="${spot.url}" target="_blank" class="text-slate-600 hover:text-slate-900 font-semibold" onclick="event.stopPropagation();">官網 ↗</a>
+            <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(city.name + ' ' + spot.name)}" target="_blank" class="text-rose-600 font-semibold hover:underline" onclick="event.stopPropagation();">導航 ↗</a>
+          </div>
+        `;
+        card.onmouseenter = () => selectSpot(spot, city);
+        card.onclick = () => selectSpot(spot, city);
+        listContainer.appendChild(card);
+      });
+    }
+
+    function selectSpot(spot, city) {
+      document.getElementById('featuredSpotTag').innerText = spot.tag;
+      document.getElementById('featuredSpotName').innerText = spot.name;
+      document.getElementById('featuredSpotDiscount').innerText = spot.discount;
+      document.getElementById('featuredSpotHours').innerText = spot.hours;
+      document.getElementById('featuredSpotHolidays').innerText = spot.holidays;
+      document.getElementById('featuredSpotOrigPrice').innerText = spot.origPrice;
+      document.getElementById('featuredSpotUrl').href = spot.url;
+      document.getElementById('featuredSpotNav').href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(city.name + ' ' + spot.name)}`;
+    }
+
+    function filterCategory(cat) {
+      currentCategory = cat;
+      document.querySelectorAll('.cat-filter-btn').forEach(btn => {
+        if (btn.innerText.includes(cat === 'ALL' ? '全部' : cat)) {
+          btn.className = 'cat-filter-btn px-3 py-1 rounded-md font-semibold bg-white text-slate-900 shadow-sm transition';
+        } else {
+          btn.className = 'cat-filter-btn px-3 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900 transition';
+        }
+      });
+      renderTopCityNav();
+    }
+
+    function openNoticeModal() { document.getElementById('noticeModal').classList.remove('hidden'); }
+    function closeNoticeModal() { document.getElementById('noticeModal').classList.add('hidden'); }
+
+    // 初始化執行
+    renderTopCityNav();
+    renderMapPins();
+    if (friendshipCities.length > 0) {
+      selectCity(friendshipCities[0]);
+      selectSpot(friendshipCities[0].spots[0], friendshipCities[0]);
+    }
+  </script>
+</body>
+</html>
